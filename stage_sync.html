@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>무용관 무대 동기화 콘솔</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            navy: {
+              950: '#040711',
+              900: '#0A1022',
+              800: '#131D3B',
+              700: '#1D2B53'
+            },
+            electric: '#38BDF8'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #040711;
+      color: #F8FAFC;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overscroll-behavior: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* 슬라이더 커스텀 */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: #1D2B53;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      background: #38BDF8;
+      margin-top: -7px;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+    }
+    .scene-active {
+      border-color: #38BDF8 !important;
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.35), rgba(56, 189, 248, 0.15)) !important;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.25);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-navy-950 text-slate-100 select-none overflow-x-hidden">
+
+  <!-- 알림 토스트 (alert 대체) -->
+  <div id="toast-box" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none w-[90%] max-w-md"></div>
+
+  <!-- =========================================================
+       1. 로비 화면 (Lobby Screen)
+  ========================================================== -->
+  <section id="view-lobby" class="min-h-screen flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-2xl bg-navy-900/90 border border-navy-700 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-md">
+      <!-- 상단 헤더 & 연결 상태 배지 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-electric animate-pulse"></span>
+            <span class="text-xs font-semibold tracking-widest uppercase text-electric">LIVE STAGE SYNC</span>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white mt-1">무용관 무대 동기화 콘솔</h1>
+        </div>
+        <div id="lobby-status-badge" class="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span>연결 중...</span>
+        </div>
+      </div>
+
+      <p class="text-sm text-slate-400 mb-6 leading-relaxed">
+        오퍼레이터 기기에서 장면과 밝기를 제어하면, 무대 위 아이패드 1~4번이 하나의 파노라마 배경처럼 실시간 동기화됩니다.
+      </p>
+
+      <!-- 세션 코드 입력 -->
+      <div class="mb-6 bg-navy-950/70 border border-navy-700 rounded-2xl p-4">
+        <label for="session-code-input" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+          공연 세션 코드 (Session Code)
+        </label>
+        <div class="flex gap-2">
+          <input
+            id="session-code-input"
+            type="text"
+            value="STAGE-01"
+            maxlength="24"
+            placeholder="STAGE-01"
+            class="flex-1 bg-navy-900 border border-navy-700 focus:border-electric focus:outline-none rounded-xl px-4 py-2.5 text-sm font-mono font-bold text-white uppercase tracking-wider"
+          />
+          <button
+            id="btn-apply-session"
+            type="button"
+            class="px-4 py-2.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xs font-semibold text-electric transition active:scale-95"
+          >
+            적용
+          </button>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-2">
+          * 모든 기기에 동일한 세션 코드를 입력하면 자동으로 연결됩니다.
+        </p>
+      </div>
+
+      <!-- 오퍼레이터(컨트롤러) 버튼 -->
+      <button
+        id="btn-enter-operator"
+        type="button"
+        class="w-full mb-6 group rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 p-[1px] shadow-lg shadow-blue-900/40 transition active:scale-[0.99]"
+      >
+        <div class="flex items-center justify-between bg-navy-950/20 hover:bg-transparent transition rounded-2xl px-5 py-4">
+          <div class="text-left">
+            <div class="text-base sm:text-lg font-bold text-white">🎛️ 오퍼레이터 (컨트롤러)</div>
+            <div class="text-xs text-blue-100/85 mt-0.5">장면 전환, 밝기, 임팩트 플래시, 앰비언트 사운드 제어</div>
+          </div>
+          <span class="text-white text-xl group-hover:translate-x-1 transition">→</span>
+        </div>
+      </button>
+
+      <!-- 아이패드 1~4번 선택 -->
+      <div>
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+          무대 디스플레이 선택 (아이패드 1~4번)
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <button data-screen="1" class="btn-enter-display flex flex-col items-center justify-center p-4 rounded-2xl bg-navy-950/80 hover:bg-navy-800 border border-navy-700 hover:border-electric transition active:scale-95">
+            <span class="text-[10px] font-mono text-slate-400 mb-1">LEFT OUTER</span>
+            <span class="text-base font-bold text-white">아이패드 1</span>
+          </button>
+          <button data-screen="2" class="btn-enter-display flex flex-col items-center justify-center p-4 rounded-2xl bg-navy-950/80 hover:bg-navy-800 border border-navy-700 hover:border-electric transition active:scale-95">
+            <span class="text-[10px] font-mono text-slate-400 mb-1">LEFT INNER</span>
+            <span class="text-base font-bold text-white">아이패드 2</span>
+          </button>
+          <button data-screen="3" class="btn-enter-display flex flex-col items-center justify-center p-4 rounded-2xl bg-navy-950/80 hover:bg-navy-800 border border-navy-700 hover:border-electric transition active:scale-95">
+            <span class="text-[10px] font-mono text-slate-400 mb-1">RIGHT INNER</span>
+            <span class="text-base font-bold text-white">아이패드 3</span>
+          </button>
+          <button data-screen="4" class="btn-enter-display flex flex-col items-center justify-center p-4 rounded-2xl bg-navy-950/80 hover:bg-navy-800 border border-navy-700 hover:border-electric transition active:scale-95">
+            <span class="text-[10px] font-mono text-slate-400 mb-1">RIGHT OUTER</span>
+            <span class="text-base font-bold text-white">아이패드 4</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       2. 오퍼레이터 화면 (Operator Screen)
+  ========================================================== -->
+  <section id="view-operator" class="hidden min-h-screen flex flex-col">
+    <!-- 상단 바 -->
+    <header class="sticky top-0 z-30 bg-navy-900/95 border-b border-navy-700 backdrop-blur-md px-4 py-3">
+      <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <button id="btn-op-back" class="px-3 py-1.5 rounded-xl bg-navy-800 hover:bg-navy-700 border border-navy-700 text-xs font-medium text-slate-200 transition">
+            ← 로비
+          </button>
+          <div class="flex items-center gap-2">
+            <span class="font-bold text-sm sm:text-base text-white">오퍼레이터 콘솔</span>
+            <span id="op-session-badge" class="px-2 py-0.5 rounded-md bg-blue-500/20 border border-blue-400/30 text-electric font-mono text-xs font-bold">STAGE-01</span>
+          </div>
+        </div>
+        <div id="op-status-badge" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span>연결 중...</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 메인 컨트롤 영역 -->
+    <main class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 flex flex-col gap-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 좌측: 장면 전환 버튼 (7열) -->
+        <div class="lg:col-span-7 bg-navy-900 border border-navy-700 rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">장면 전환 (SCENE CUES)</h2>
+            <span id="op-current-scene" class="text-xs font-semibold text-electric">0. 암전 (Blackout)</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button data-scene="blackout" class="btn-scene sm:col-span-2 flex items-center justify-between p-4 rounded-2xl bg-black border border-slate-700 hover:border-slate-500 transition text-left active:scale-[0.99]">
+              <div>
+                <div class="text-sm font-bold text-white">0. 암전 (Blackout)</div>
+                <div class="text-xs text-slate-400 mt-0.5">모든 아이패드 화면 완전 소등</div>
+              </div>
+              <span class="px-2 py-1 rounded-lg bg-slate-900 text-[10px] font-mono text-slate-400">CUE 0</span>
+            </button>
+
+            <button data-scene="wave" class="btn-scene flex flex-col justify-between p-4 rounded-2xl bg-navy-950/80 border border-navy-700 hover:border-electric/60 transition text-left active:scale-[0.99]">
+              <div class="flex items-center justify-between w-full mb-2">
+                <span class="w-3 h-3 rounded-full bg-sky-400 shadow-[0_0_10px_#38BDF8]"></span>
+                <span class="text-[10px] font-mono text-slate-500">CUE 1</span>
+              </div>
+              <div class="text-sm font-bold text-white">1장. 파동 (Wave)</div>
+              <div class="text-xs text-slate-400 mt-1">1~4번을 가로지르는 빛의 연속 파동</div>
+            </button>
+
+            <button data-scene="ink" class="btn-scene flex flex-col justify-between p-4 rounded-2xl bg-navy-950/80 border border-navy-700 hover:border-electric/60 transition text-left active:scale-[0.99]">
+              <div class="flex items-center justify-between w-full mb-2">
+                <span class="w-3 h-3 rounded-full bg-blue-500 shadow-[0_0_10px_#3B82F6]"></span>
+                <span class="text-[10px] font-mono text-slate-500">CUE 2</span>
+              </div>
+              <div class="text-sm font-bold text-white">2장. 먹물 (Ink)</div>
+              <div class="text-xs text-slate-400 mt-1">딥 네이비 수묵 번짐과 유기적 파문</div>
+            </button>
+
+            <button data-scene="particles" class="btn-scene flex flex-col justify-between p-4 rounded-2xl bg-navy-950/80 border border-navy-700 hover:border-electric/60 transition text-left active:scale-[0.99]">
+              <div class="flex items-center justify-between w-full mb-2">
+                <span class="w-3 h-3 rounded-full bg-cyan-300 shadow-[0_0_10px_#67E8F9]"></span>
+                <span class="text-[10px] font-mono text-slate-500">CUE 3</span>
+              </div>
+              <div class="text-sm font-bold text-white">3장. 입자 (Particles)</div>
+              <div class="text-xs text-slate-400 mt-1">일렉트릭 블루 & 화이트 부유 빛 입자</div>
+            </button>
+
+            <button data-scene="afterglow" class="btn-scene flex flex-col justify-between p-4 rounded-2xl bg-navy-950/80 border border-navy-700 hover:border-electric/60 transition text-left active:scale-[0.99]">
+              <div class="flex items-center justify-between w-full mb-2">
+                <span class="w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_10px_#F43F5E]"></span>
+                <span class="text-[10px] font-mono text-slate-500">CUE 4</span>
+              </div>
+              <div class="text-sm font-bold text-white">4장. 잔광 (Afterglow)</div>
+              <div class="text-xs text-slate-400 mt-1">따뜻한 크림슨 & 앰버 맥박 잔광</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- 우측: 플래시, 밝기, 사운드 (5열) -->
+        <div class="lg:col-span-5 bg-navy-900 border border-navy-700 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-5">
+          <div class="flex flex-col gap-5">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">실시간 효과 & 오디오</h2>
+
+            <!-- 임팩트 플래시 -->
+            <button
+              id="btn-flash"
+              type="button"
+              class="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-500/25 active:scale-[0.97] transition"
+            >
+              ⚡ 임팩트 플래시 (Flash)
+            </button>
+
+            <!-- 밝기 슬라이더 -->
+            <div>
+              <div class="flex items-center justify-between text-xs mb-2">
+                <span class="text-slate-300 font-medium">전체 밝기 (Brightness)</span>
+                <span id="brightness-label" class="font-mono font-bold text-electric">100%</span>
+              </div>
+              <input id="brightness-slider" type="range" min="0" max="100" value="100" class="w-full" />
+            </div>
+          </div>
+
+          <!-- 내장 Web Audio 앰비언트 신스 -->
+          <div class="pt-4 border-t border-navy-700">
+            <button
+              id="btn-ambient"
+              type="button"
+              class="w-full py-3.5 px-4 rounded-xl bg-navy-950 hover:bg-navy-800 border border-navy-700 text-xs font-semibold text-slate-200 transition flex items-center justify-between"
+            >
+              <span>🌌 내장 앰비언트 사운드 (오퍼레이터 전용)</span>
+              <span id="ambient-badge" class="px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px]">OFF</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 하단: 4대 아이패드 라이브 미니 프리뷰 -->
+      <div class="bg-navy-900 border border-navy-700 rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">LIVE MINI-PREVIEW (아이패드 1~4번 파노라마)</h2>
+          <span class="text-[11px] text-slate-500">실시간 동기화 미리보기</span>
+        </div>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="relative aspect-video rounded-xl overflow-hidden bg-black border border-navy-700">
+            <canvas id="mini-canvas-1" class="w-full h-full block"></canvas>
+            <div class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 text-[10px] font-mono font-bold text-white">iPad 1</div>
+          </div>
+          <div class="relative aspect-video rounded-xl overflow-hidden bg-black border border-navy-700">
+            <canvas id="mini-canvas-2" class="w-full h-full block"></canvas>
+            <div class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 text-[10px] font-mono font-bold text-white">iPad 2</div>
+          </div>
+          <div class="relative aspect-video rounded-xl overflow-hidden bg-black border border-navy-700">
+            <canvas id="mini-canvas-3" class="w-full h-full block"></canvas>
+            <div class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 text-[10px] font-mono font-bold text-white">iPad 3</div>
+          </div>
+          <div class="relative aspect-video rounded-xl overflow-hidden bg-black border border-navy-700">
+            <canvas id="mini-canvas-4" class="w-full h-full block"></canvas>
+            <div class="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/60 text-[10px] font-mono font-bold text-white">iPad 4</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- =========================================================
+       3. 아이패드 디스플레이 화면 (Display Screen)
+  ========================================================== -->
+  <section id="view-display" class="hidden fixed inset-0 bg-black overflow-hidden">
+    <canvas id="display-canvas" class="block w-full h-full"></canvas>
+    <!-- 좌측 상단 투명 더블탭 영역 (로비 복귀용) -->
+    <div id="display-exit-zone" class="fixed top-0 left-0 w-28 h-28 z-40"></div>
+    <!-- 진입 시 3초간만 뜨는 안내 배지 -->
+    <div id="display-hint" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full bg-navy-900/85 border border-navy-700 text-xs text-slate-200 backdrop-blur-md transition-opacity duration-700 pointer-events-none">
+      로비로 돌아가려면 <strong class="text-electric">왼쪽 상단을 빠르게 두 번 탭</strong>하세요
+    </div>
+  </section>
+
+  <!-- =========================================================
+       MAIN SCRIPT (ntfy.sh SSE/POST + BroadcastChannel + Canvas + Web Audio)
+  ========================================================== -->
+  <script>
+    // ---------------------------------------------------------
+    // 1. 유틸리티 & 전역 상태
+    // ---------------------------------------------------------
+    const SCENE_NAMES = {
+      blackout: '0. 암전 (Blackout)',
+      wave: '1장. 파동 (Wave)',
+      ink: '2장. 먹물 (Ink)',
+      particles: '3장. 입자 (Particles)',
+      afterglow: '4장. 잔광 (Afterglow)'
+    };
+
+    const state = {
+      mode: 'lobby',        // 'lobby' | 'operator' | 'display'
+      screen: 1,            // 1..4
+      sessionCode: 'STAGE-01',
+      scene: 'blackout',
+      brightness: 100,
+      lastFlashTs: 0,
+      lastTimestamp: 0,
+      connectionStatus: 'connecting' // 'connecting' | 'connected' | 'disconnected'
+    };
+
+    // 부드러운 화면 전환 및 효과 보간용
+    const visual = {
+      currentScene: 'blackout',
+      prevScene: 'blackout',
+      transitionAlpha: 1,
+      transitionStart: 0,
+      fadeDuration: 1200,
+      currentBrightness: 1.0,
+      flashIntensity: 0
+    };
+
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      el.className = 'px-4 py-2.5 rounded-2xl bg-navy-900/95 border border-electric/50 text-xs sm:text-sm font-medium text-white text-center shadow-xl backdrop-blur-md transition-all duration-300 opacity-0 -translate-y-2';
+      el.textContent = msg;
+      box.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', '-translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2400);
+    }
+
+    function sanitizeTopic(code) {
+      const clean = (code || 'STAGE-01').trim().toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+      return 'stage_sync_kr_' + (clean || 'STAGE_01');
+    }
+
+    // ---------------------------------------------------------
+    // 2. 실시간 동기화 엔진 (ntfy.sh HTTPS SSE + POST + BroadcastChannel)
+    // ---------------------------------------------------------
+    let eventSource = null;
+    let reconnectTimer = null;
+    let broadcastChannel = null;
+
+    function updateStatusBadges(status) {
+      state.connectionStatus = status;
+      const badges = [
+        document.getElementById('lobby-status-badge'),
+        document.getElementById('op-status-badge')
+      ];
+      badges.forEach((el) => {
+        if (!el) return;
+        if (status === 'connected') {
+          el.className = 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 flex items-center gap-1.5';
+          el.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>실시간 서버 연결됨</span>';
+        } else if (status === 'disconnected') {
+          el.className = 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 border border-rose-400/40 text-rose-300 flex items-center gap-1.5';
+          el.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-400"></span><span>재연결 중...</span>';
+        } else {
+          el.className = 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-400/40 text-amber-300 flex items-center gap-1.5';
+          el.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>연결 중...</span>';
+        }
+      });
+    }
+
+    function connectSync() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (broadcastChannel) {
+        broadcastChannel.close();
+        broadcastChannel = null;
+      }
+
+      const topic = sanitizeTopic(state.sessionCode);
+      updateStatusBadges('connecting');
+
+      // 같은 브라우저 탭 테스트용 BroadcastChannel
+      try {
+        broadcastChannel = new BroadcastChannel(topic);
+        broadcastChannel.onmessage = (e) => {
+          if (e.data) applyPayload(e.data);
+        };
+      } catch (e) { /* 미지원 환경 무시 */ }
+
+      // ntfy.sh HTTPS SSE 연결 (포트 443, 방화벽 안전)
+      const sseUrl = 'https://ntfy.sh/' + encodeURIComponent(topic) + '/sse';
+      try {
+        eventSource = new EventSource(sseUrl);
+
+        eventSource.onopen = () => {
+          updateStatusBadges('connected');
+        };
+
+        // ntfy는 연결 직후 'open' 이벤트를 보냄
+        eventSource.addEventListener('open', () => {
+          updateStatusBadges('connected');
+        });
+
+        eventSource.onmessage = (event) => {
+          try {
+            const wrapper = JSON.parse(event.data);
+            if (wrapper.event === 'open') {
+              updateStatusBadges('connected');
+              return;
+            }
+            if (wrapper.event === 'message' && wrapper.message) {
+              const payload = JSON.parse(wrapper.message);
+              applyPayload(payload);
+            }
+          } catch (err) {
+            // JSON이 아닌 일반 메시지는 무시
+          }
+        };
+
+        eventSource.onerror = () => {
+          updateStatusBadges('disconnected');
+          if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+          }
+          reconnectTimer = setTimeout(connectSync, 2500);
+        };
+      } catch (err) {
+        updateStatusBadges('disconnected');
+        reconnectTimer = setTimeout(connectSync, 3000);
+      }
+    }
+
+    // 오퍼레이터 -> ntfy.sh POST 전송
+    async function sendStateUpdate(overrides = {}) {
+      const payload = {
+        scene: overrides.scene !== undefined ? overrides.scene : state.scene,
+        brightness: overrides.brightness !== undefined ? overrides.brightness : state.brightness,
+        flash: overrides.flash !== undefined ? overrides.flash : state.lastFlashTs,
+        timestamp: Date.now()
+      };
+
+      // 로컬 즉시 반영
+      applyPayload(payload);
+
+      // 같은 브라우저 탭 동기화
+      if (broadcastChannel) {
+        try { broadcastChannel.postMessage(payload); } catch (e) {}
+      }
+
+      // ntfy.sh로 HTTPS POST 전송
+      const topic = sanitizeTopic(state.sessionCode);
+      try {
+        await fetch('https://ntfy.sh/' + encodeURIComponent(topic), {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        showToast('신호 전송 실패: 네트워크를 확인하세요.');
+      }
+    }
+
+    // 수신된 상태 적용
+    function applyPayload(payload) {
+      if (!payload || typeof payload !== 'object') return;
+      if (payload.timestamp && payload.timestamp < state.lastTimestamp) return;
+      if (payload.timestamp) state.lastTimestamp = payload.timestamp;
+
+      if (payload.scene && payload.scene !== state.scene) {
+        visual.prevScene = visual.currentScene;
+        visual.currentScene = payload.scene;
+        visual.transitionAlpha = 0;
+        visual.transitionStart = performance.now();
+        state.scene = payload.scene;
+      }
+
+      if (typeof payload.brightness === 'number') {
+        state.brightness = Math.max(0, Math.min(100, payload.brightness));
+      }
+
+      if (payload.flash && payload.flash !== state.lastFlashTs) {
+        state.lastFlashTs = payload.flash;
+        visual.flashIntensity = 1.0;
+      }
+
+      if (state.mode === 'operator') {
+        syncOperatorUI();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 3. 파노라마 60fps HTML5 캔버스 엔진 (아이패드 1~4번 연속 좌표)
+    // ---------------------------------------------------------
+    function seededRandom(seed) {
+      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    }
+
+    // 2장(먹물) 공유 데이터
+    const inkDrops = Array.from({ length: 24 }, (_, i) => ({
+      x: seededRandom(i * 3 + 1),
+      y: seededRandom(i * 3 + 2),
+      r: 0.08 + seededRandom(i * 3 + 3) * 0.16,
+      vx: (seededRandom(i * 5 + 1) - 0.5) * 0.014,
+      phase: seededRandom(i * 7) * Math.PI * 2,
+      bright: i % 4 === 0
+    }));
+
+    // 3장(입자) 공유 데이터
+    const dustParticles = Array.from({ length: 120 }, (_, i) => ({
+      x: seededRandom(i * 4 + 10),
+      y: seededRandom(i * 4 + 20),
+      size: 1.2 + seededRandom(i * 4 + 30) * 3.8,
+      vy: 0.012 + seededRandom(i * 4 + 40) * 0.035,
+      drift: (seededRandom(i * 4 + 50) - 0.5) * 0.015,
+      phase: seededRandom(i * 4 + 60) * Math.PI * 2,
+      isWhite: i % 3 === 0
+    }));
+
+    function drawScene(ctx, w, h, scene, screenIdx, timeSec, alpha) {
+      if (alpha <= 0.001) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      const totalW = w * 4;
+      const offsetX = (screenIdx - 1) * w;
+
+      if (scene === 'blackout') {
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, w, h);
+      } else if (scene === 'wave') {
+        // 1장. 파동: 1~4번 아이패드를 가로지르는 빛의 연속 파동
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#020617');
+        bg.addColorStop(0.5, '#071738');
+        bg.addColorStop(1, '#020617');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 6; i++) {
+          ctx.beginPath();
+          const baseY = h * (0.28 + i * 0.09);
+          const amp = h * (0.09 + i * 0.018);
+          const freq = 0.002 + i * 0.00045;
+          const speed = 1.2 + i * 0.22;
+
+          for (let lx = 0; lx <= w; lx += 8) {
+            const gx = offsetX + lx;
+            const y = baseY
+              + Math.sin(gx * freq - timeSec * speed + i) * amp
+              + Math.cos(gx * freq * 0.5 + timeSec * 0.7) * (amp * 0.35);
+            if (lx === 0) ctx.moveTo(lx, y);
+            else ctx.lineTo(lx, y);
+          }
+          ctx.strokeStyle = i % 2 === 0
+            ? `rgba(56, 189, 248, ${0.42 - i * 0.045})`
+            : `rgba(37, 99, 235, ${0.48 - i * 0.045})`;
+          ctx.lineWidth = 2.5 + i * 1.3;
+          ctx.stroke();
+        }
+      } else if (scene === 'ink') {
+        // 2장. 먹물: 딥 네이비/수묵 유기적 파문
+        ctx.fillStyle = '#03060E';
+        ctx.fillRect(0, 0, w, h);
+
+        for (const d of inkDrops) {
+          const nx = (d.x + timeSec * d.vx + 10) % 1;
+          const ny = (d.y + Math.sin(timeSec * 0.45 + d.phase) * 0.09 + 10) % 1;
+          const lx = nx * totalW - offsetX;
+          const ly = ny * h;
+          const rad = d.r * Math.max(w, h) * (0.85 + 0.22 * Math.sin(timeSec * 0.65 + d.phase));
+
+          if (lx + rad < -40 || lx - rad > w + 40) continue;
+
+          const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, rad);
+          if (d.bright) {
+            grad.addColorStop(0, 'rgba(56, 189, 248, 0.28)');
+            grad.addColorStop(0.5, 'rgba(29, 78, 216, 0.14)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          } else {
+            grad.addColorStop(0, 'rgba(148, 163, 184, 0.22)');
+            grad.addColorStop(0.55, 'rgba(30, 41, 59, 0.14)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (scene === 'particles') {
+        // 3장. 입자: 일렉트릭 블루 & 화이트 부유 입자
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#020617');
+        bg.addColorStop(1, '#09152E');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.globalCompositeOperation = 'lighter';
+        for (const p of dustParticles) {
+          const ny = 1 - ((p.y + timeSec * p.vy) % 1);
+          const nx = (p.x + Math.sin(timeSec * 0.8 + p.phase) * 0.012 + timeSec * p.drift + 10) % 1;
+          const lx = nx * totalW - offsetX;
+          const ly = ny * h;
+
+          if (lx < -20 || lx > w + 20) continue;
+
+          const twinkle = 0.4 + 0.6 * Math.sin(timeSec * 2.4 + p.phase);
+          const r = p.size * (w < 400 ? 0.55 : 1.15);
+          const grad = ctx.createRadialGradient(lx, ly, 0, lx, ly, r * 3.5);
+          if (p.isWhite) {
+            grad.addColorStop(0, `rgba(255, 255, 255, ${twinkle})`);
+            grad.addColorStop(0.45, `rgba(186, 230, 253, ${twinkle * 0.45})`);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          } else {
+            grad.addColorStop(0, `rgba(56, 189, 248, ${twinkle})`);
+            grad.addColorStop(0.45, `rgba(37, 99, 235, ${twinkle * 0.45})`);
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(lx, ly, r * 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (scene === 'afterglow') {
+        // 4장. 잔광: 따뜻한 크림슨 & 앰버 맥박 잔광
+        ctx.fillStyle = '#090305';
+        ctx.fillRect(0, 0, w, h);
+
+        const pulse = 0.72 + 0.28 * Math.sin(timeSec * 1.4);
+        const centerX = totalW * 0.5 - offsetX;
+        const centerY = h * 0.55;
+        const maxR = totalW * 0.55 * pulse;
+
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, maxR);
+        grad.addColorStop(0, 'rgba(251, 146, 60, 0.55)');
+        grad.addColorStop(0.35, 'rgba(225, 29, 72, 0.35)');
+        grad.addColorStop(0.7, 'rgba(136, 19, 55, 0.14)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+      }
+
+      ctx.restore();
+    }
+
+    function renderCanvas(canvas, screenIdx, nowMs) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      if (!w || !h) return;
+
+      const timeSec = nowMs * 0.001;
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, w, h);
+
+      if (visual.transitionAlpha < 1) {
+        drawScene(ctx, w, h, visual.prevScene, screenIdx, timeSec, 1 - visual.transitionAlpha);
+      }
+      drawScene(ctx, w, h, visual.currentScene, screenIdx, timeSec, visual.transitionAlpha);
+
+      // 임팩트 플래시 효과
+      if (visual.flashIntensity > 0.01) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 255, 255, ${visual.flashIntensity * 0.9})`;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+
+      // 전체 밝기 오버레이
+      if (visual.currentBrightness < 0.999) {
+        ctx.save();
+        ctx.fillStyle = `rgba(0, 0, 0, ${1 - Math.max(0, Math.min(1, visual.currentBrightness))})`;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+      }
+    }
+
+    function animate(nowMs) {
+      if (visual.transitionAlpha < 1) {
+        visual.transitionAlpha = Math.min(1, (nowMs - visual.transitionStart) / visual.fadeDuration);
+      }
+      visual.currentBrightness += (state.brightness / 100 - visual.currentBrightness) * 0.18;
+      if (visual.flashIntensity > 0) {
+        visual.flashIntensity = Math.max(0, visual.flashIntensity - 0.045);
+      }
+
+      if (state.mode === 'display') {
+        renderCanvas(document.getElementById('display-canvas'), state.screen, nowMs);
+      } else if (state.mode === 'operator') {
+        for (let i = 1; i <= 4; i++) {
+          const c = document.getElementById('mini-canvas-' + i);
+          if (c) renderCanvas(c, i, nowMs);
+        }
+      }
+      requestAnimationFrame(animate);
+    }
+
+    function resizeCanvases() {
+      if (state.mode === 'display') {
+        const c = document.getElementById('display-canvas');
+        c.width = window.innerWidth;
+        c.height = window.innerHeight;
+      } else if (state.mode === 'operator') {
+        for (let i = 1; i <= 4; i++) {
+          const c = document.getElementById('mini-canvas-' + i);
+          if (c && c.parentElement) {
+            c.width = c.parentElement.clientWidth || 240;
+            c.height = c.parentElement.clientHeight || 135;
+          }
+        }
+      }
+    }
+    window.addEventListener('resize', resizeCanvases);
+
+    // ---------------------------------------------------------
+    // 4. Web Audio API 내장 앰비언트 신스 (오퍼레이터 전용)
+    // ---------------------------------------------------------
+    let audioCtx = null;
+    let masterGain = null;
+    let ambientOn = false;
+
+    function toggleAmbient() {
+      const badge = document.getElementById('ambient-badge');
+      if (!ambientOn) {
+        try {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+          masterGain.gain.exponentialRampToValueAtTime(0.18, audioCtx.currentTime + 1.5);
+
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(440, audioCtx.currentTime);
+          filter.connect(masterGain);
+          masterGain.connect(audioCtx.destination);
+
+          [73.42, 110.0, 146.83, 174.61, 220.0].forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            osc.detune.setValueAtTime((idx - 2) * 5, audioCtx.currentTime);
+            osc.connect(filter);
+            osc.start();
+          });
+
+          ambientOn = true;
+          badge.textContent = 'ON';
+          badge.className = 'px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-bold';
+        } catch (e) {
+          showToast('오디오를 시작할 수 없습니다.');
+        }
+      } else {
+        if (audioCtx) {
+          masterGain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.6);
+          setTimeout(() => { audioCtx.close(); audioCtx = null; }, 650);
+        }
+        ambientOn = false;
+        badge.textContent = 'OFF';
+        badge.className = 'px-2 py-0.5 rounded-md bg-slate-800 text-slate-400 text-[10px]';
+      }
+    }
+
+    // ---------------------------------------------------------
+    // 5. 화면 전환 & 이벤트 바인딩
+    // ---------------------------------------------------------
+    function switchMode(mode, screenNum = 1) {
+      state.mode = mode;
+      state.screen = screenNum;
+      document.getElementById('view-lobby').classList.toggle('hidden', mode !== 'lobby');
+      document.getElementById('view-operator').classList.toggle('hidden', mode !== 'operator');
+      document.getElementById('view-display').classList.toggle('hidden', mode !== 'display');
+
+      if (mode === 'operator') {
+        document.getElementById('op-session-badge').textContent = state.sessionCode;
+        syncOperatorUI();
+        setTimeout(resizeCanvases, 50);
+      } else if (mode === 'display') {
+        setTimeout(resizeCanvases, 50);
+        const hint = document.getElementById('display-hint');
+        hint.classList.remove('opacity-0');
+        setTimeout(() => hint.classList.add('opacity-0'), 3200);
+        // 전체 화면 및 Wake Lock 시도
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+        if ('wakeLock' in navigator) {
+          navigator.wakeLock.request('screen').catch(() => {});
+        }
+      }
+    }
+
+    function syncOperatorUI() {
+      document.getElementById('op-current-scene').textContent = SCENE_NAMES[state.scene] || state.scene;
+      document.querySelectorAll('.btn-scene').forEach((btn) => {
+        btn.classList.toggle('scene-active', btn.dataset.scene === state.scene);
+      });
+      document.getElementById('brightness-slider').value = state.brightness;
+      document.getElementById('brightness-label').textContent = state.brightness + '%';
+    }
+
+    // 세션 코드 적용
+    document.getElementById('btn-apply-session').addEventListener('click', () => {
+      const val = (document.getElementById('session-code-input').value || 'STAGE-01').trim().toUpperCase();
+      document.getElementById('session-code-input').value = val;
+      state.sessionCode = val;
+      connectSync();
+      showToast(`세션 [${val}]에 연결합니다.`);
+    });
+
+    // 로비 버튼
+    document.getElementById('btn-enter-operator').addEventListener('click', () => {
+      const val = (document.getElementById('session-code-input').value || 'STAGE-01').trim().toUpperCase();
+      if (val !== state.sessionCode) {
+        state.sessionCode = val;
+        connectSync();
+      }
+      switchMode('operator');
+    });
+
+    document.querySelectorAll('.btn-enter-display').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = (document.getElementById('session-code-input').value || 'STAGE-01').trim().toUpperCase();
+        if (val !== state.sessionCode) {
+          state.sessionCode = val;
+          connectSync();
+        }
+        switchMode('display', Number(btn.dataset.screen));
+      });
+    });
+
+    // 오퍼레이터 제어
+    document.getElementById('btn-op-back').addEventListener('click', () => switchMode('lobby'));
+    document.querySelectorAll('.btn-scene').forEach((btn) => {
+      btn.addEventListener('click', () => sendStateUpdate({ scene: btn.dataset.scene }));
+    });
+    document.getElementById('btn-flash').addEventListener('click', () => {
+      sendStateUpdate({ flash: Date.now() });
+    });
+
+    let sliderTimer = null;
+    document.getElementById('brightness-slider').addEventListener('input', (e) => {
+      const val = Number(e.target.value);
+      document.getElementById('brightness-label').textContent = val + '%';
+      state.brightness = val;
+      clearTimeout(sliderTimer);
+      sliderTimer = setTimeout(() => sendStateUpdate({ brightness: val }), 80);
+    });
+
+    document.getElementById('btn-ambient').addEventListener('click', toggleAmbient);
+
+    // 디스플레이 좌측 상단 더블탭 -> 로비 복귀
+    let lastTap = 0;
+    document.getElementById('display-exit-zone').addEventListener('pointerdown', () => {
+      const now = Date.now();
+      if (now - lastTap < 400) {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        switchMode('lobby');
+        lastTap = 0;
+      } else {
+        lastTap = now;
+      }
+    });
+
+    // 초기 실행
+    window.onload = () => {
+      requestAnimationFrame(animate);
+      const params = new URLSearchParams(window.location.search);
+      const room = params.get('room');
+      if (room) {
+        state.sessionCode = room.trim().toUpperCase();
+        document.getElementById('session-code-input').value = state.sessionCode;
+      }
+      connectSync();
+
+      const screenParam = params.get('screen');
+      if (params.get('mode') === 'operator') {
+        switchMode('operator');
+      } else if (screenParam && ['1', '2', '3', '4'].includes(screenParam)) {
+        switchMode('display', Number(screenParam));
+      }
+    };
+  </script>
+</body>
+</html>
